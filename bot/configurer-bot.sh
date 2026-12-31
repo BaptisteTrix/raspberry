@@ -5,8 +5,14 @@ set -euo pipefail
 
 read -rsp "Colle le token donné par BotFather puis Entrée (rien ne s'affiche) : " token
 echo
-[[ $token =~ ^[0-9]+:[A-Za-z0-9_-]+$ ]] || { echo "✖ Ce n'est pas un token valide."; exit 1; }
-
+# Ne garde que le token, même collé avec des espaces ou du texte autour
+recu=${#token}
+token="$(grep -oE '[0-9]{6,}:[A-Za-z0-9_-]{30,}' <<<"$token" | head -n1 || true)"
+if [[ -z $token ]]; then
+  echo "✖ Aucun token trouvé ($recu caractères reçus, il en faut environ 46)."
+  echo "  Colle avec un clic droit ou Ctrl+Maj+V, pas Ctrl+V."
+  exit 1
+fi
 nom="$(TOKEN="$token" python3 - <<'PY'
 import json, os, urllib.request
 try:
