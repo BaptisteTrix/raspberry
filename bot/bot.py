@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bot Telegram de monpi : /etat, alertes, redémarrage et extinction. Ne parle qu'à son propriétaire."""
-import json, os, re, shutil, socket, sys, time, urllib.error, urllib.request
+import json, os, re, shutil, socket, subprocess, sys, time, urllib.error, urllib.request
 
 API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
 TOKEN = os.environ["TELEGRAM_TOKEN"]
