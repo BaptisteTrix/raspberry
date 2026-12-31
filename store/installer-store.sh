@@ -289,16 +289,17 @@ h3{{font-size:17px;margin:26px 0 8px}}.panneau p{{overflow-wrap:anywhere}}.notes
 <p class="compte">{n} application{'s' if n > 1 else ''}</p><ul>{lignes}</ul>{vide}</div>{fiches}
 <script>document.querySelector('input').addEventListener('input',function(){{var q=this.value.toLowerCase();
 document.querySelectorAll('li').forEach(function(l){{l.hidden=l.dataset.q.indexOf(q)<0}})}})
+function fin(b,t){{b.classList.add('fini');t.textContent='✓';clearTimeout(b.retour);b.retour=setTimeout(function(){{b.classList.remove('fini');t.textContent='Installer'}},2500)}}
 function enregistrer(u,n){{var a=document.createElement('a');a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove()}}
 document.querySelectorAll('.dl').forEach(function(b){{b.addEventListener('click',async function(ev){{
 if(!b.getAttribute('href').startsWith('apk/'))return;ev.preventDefault();var t=b.querySelector('span'),n=b.dataset.nom;
-if(b.classList.contains('charge'))return;if(b.blob){{enregistrer(b.blob,n);return}}
+if(b.classList.contains('charge'))return;if(b.blob){{enregistrer(b.blob,n);fin(b,t);return}}
 b.classList.add('charge');t.textContent='0 %';
 try{{var r=await fetch(b.getAttribute('href'));if(!r.ok)throw 0;var lu=r.body.getReader(),morceaux=[],recu=0;
 for(;;){{var x=await lu.read();if(x.done)break;morceaux.push(x.value);recu+=x.value.length;
 var p=Math.min(100,Math.round(recu*100/b.dataset.taille));b.style.setProperty('--p',p+'%');t.textContent=p+' %'}}
 b.blob=URL.createObjectURL(new Blob(morceaux,{{type:'application/vnd.android.package-archive'}}));
-enregistrer(b.blob,n);b.classList.add('fini');t.textContent='Téléchargé ✓'}}
+enregistrer(b.blob,n);fin(b,t)}}
 catch(err){{t.textContent='Réessayer'}}b.classList.remove('charge')}})}})</script></body></html>"""
 
 if __name__ == "__main__":
