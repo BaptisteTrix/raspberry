@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bot Telegram de monpi : /etat et alertes. Ne parle qu'à son propriétaire."""
+"""Bot Telegram de monpi : /etat, alertes, redémarrage et extinction. Ne parle qu'à son propriétaire."""
 import json, os, shutil, socket, sys, time, urllib.error, urllib.request
 
 API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
@@ -12,6 +12,15 @@ VERSIONS = os.environ.get("VERSIONS", "/var/www/monstore/versions.json")
 TEMPERATURE = "/sys/class/thermal/thermal_zone0/temp"
 TROP_CHAUD, REDEVENU_NORMAL = 75, 70
 echecs = {}
+ORDRE = os.path.join(os.environ.get("RUNTIME_DIRECTORY", "."), "ordre")
+DELAI = 60  # secondes pour confirmer avec /oui
+attente = {}  # en mémoire seulement : un redémarrage du bot annule tout
+AIDE = "Commandes : /etat, /redemarrer, /eteindre"
+CONFIRMER = {
+    "/redemarrer": "Redémarrer le Pi ? Réponds /oui dans la minute, ou /non.",
+    "/eteindre": "Éteindre le Pi ? Tu ne pourras le rallumer qu'avec son bouton ou en coupant "
+                 "puis remettant le courant. Réponds /oui dans la minute, ou /non.",
+}
 
 
 def appel(methode, **params):
@@ -117,7 +126,7 @@ def etat():
     return "\n".join(lignes)
 
 
-def traiter(message):
+def traiter(message, suivant=0):
     chat = message.get("chat", {})
     texte = message.get("text", "").strip()
     if chat.get("type") != "private" or not texte:
@@ -132,8 +141,35 @@ def traiter(message):
     if chat.get("id") != proprietaire:
         return
     commande = texte.split()[0].split("@")[0].lower()
-    reponse = etat() if commande == "/etat" else "Commande disponible : /etat"
+    en_cours = attente.pop("ordre", None)  # toute autre commande annule
+    if commande in ("/redemarrer", "/eteindre", "/oui"):
+        # un vieux message (envoyé Pi éteint, par exemple) ne doit rien déclencher
+        if abs(time.time() - message.get("date", 0)) > 120:
+            return
+    if commande in CONFIRMER:
+        attente["ordre"] = (commande[1:], time.monotonic())
+        reponse = CONFIRMER[commande]
+    elif commande == "/oui":
+        if en_cours and time.monotonic() - en_cours[1] <= DELAI:
+            executer(en_cours[0], proprietaire, suivant)
+            return
+        reponse = "Rien à confirmer."
+    elif commande == "/non":
+        reponse = "Annulé."
+    elif commande == "/etat":
+        reponse = etat()
+    else:
+        reponse = AIDE
     appel("sendMessage", chat_id=proprietaire, text=reponse)
+
+
+def executer(ordre, chat, suivant):
+    # Marque le message comme lu AVANT d'agir, sinon le Pi redémarrerait en boucle
+    appel("getUpdates", offset=suivant, timeout=0)
+    texte = "🔄 Je redémarre…" if ordre == "redemarrer" else "⏻ J'éteins le Pi."
+    appel("sendMessage", chat_id=chat, text=texte)
+    with open(ORDRE, "w") as f:
+        f.write(ordre)
 
 
 def signaler(e):  # ne jamais afficher l'URL : elle contient le token
@@ -146,7 +182,7 @@ def main():
         try:
             for maj in appel("getUpdates", offset=suivant, timeout=30):
                 suivant = maj["update_id"] + 1
-                traiter(maj.get("message", {}))
+                traiter(maj.get("message", {}), suivant)
         except Exception as e:
             signaler(e)
             time.sleep(10)

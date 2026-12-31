@@ -5,6 +5,7 @@ ici="$(dirname "$(readlink -f "$0")")"
 
 install -D -m 644 "$ici/bot.py" /opt/monbot/bot.py
 install -m 755 "$ici/configurer-bot.sh" /usr/local/bin/configurer-bot
+install -m 755 -o root -g root "$ici/ordre-bot.sh" /opt/monbot/ordre-bot.sh
 
 cat > /etc/systemd/system/monbot.service <<'UNIT'
 [Unit]
@@ -17,13 +18,35 @@ EnvironmentFile=/etc/monbot.env
 ExecStart=/usr/bin/python3 /opt/monbot/bot.py
 DynamicUser=yes
 StateDirectory=monbot
+RuntimeDirectory=monbot
+ProtectHome=yes
 Restart=always
 RestartSec=10
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+cat > /etc/systemd/system/monbot-ordre.service <<'UNIT'
+[Unit]
+Description=Exécute un redémarrage ou une extinction demandé au bot
+
+[Service]
+Type=oneshot
+ExecStart=/opt/monbot/ordre-bot.sh
+UNIT
+
+cat > /etc/systemd/system/monbot-ordre.path <<'UNIT'
+[Unit]
+Description=Attend un ordre du bot
+
+[Path]
+PathExists=/run/monbot/ordre
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
+systemctl enable --quiet --now monbot-ordre.path
 
 if [[ -f /etc/monbot.env ]]; then
   systemctl enable --quiet monbot
