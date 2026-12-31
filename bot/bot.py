@@ -81,8 +81,12 @@ def duree_allumage():
         return float(f.read().split()[0])
 
 
+derniere_mesure = None  # time.monotonic()
+
+
 def mesurer():
-    """Ajoute une mesure à la moyenne depuis l'allumage. Renvoie (watts, moyenne)."""
+    """Ajoute une mesure. Renvoie (watts, moyenne depuis l'allumage, total Wh, date de début)."""
+    global derniere_mesure
     try:
         with open("/proc/sys/kernel/random/boot_id") as f:
             demarrage = f.read().strip()
@@ -92,24 +96,31 @@ def mesurer():
     if w is None:
         return None
     suivi = lire_json(ENERGIE) or {}
-    if suivi.get("demarrage") != demarrage:
-        suivi = {"demarrage": demarrage, "somme": 0, "nombre": 0}
+    if suivi.get("demarrage") != demarrage:  # la moyenne repart, pas le total
+        suivi.update(demarrage=demarrage, somme=0, nombre=0)
     suivi["somme"] += w
     suivi["nombre"] += 1
+    maintenant = time.monotonic()
+    ecoule = 0 if derniere_mesure is None else min(maintenant - derniere_mesure, 120)
+    derniere_mesure = maintenant
+    suivi.setdefault("depuis", time.strftime("%d/%m/%Y"))
+    suivi["total_wh"] = suivi.get("total_wh", 0) + w * ecoule / 3600
     with open(ENERGIE, "w") as f:
         json.dump(suivi, f)
-    return w, suivi["somme"] / suivi["nombre"]
+    return w, suivi["somme"] / suivi["nombre"], suivi["total_wh"], suivi["depuis"]
 
 
 def conso():
     mesure = mesurer()
     if mesure is None:
         return ["⚡ consommation inconnue"]
-    w, moyenne = mesure
+    w, moyenne, total, depuis = mesure
     kwh = moyenne * duree_allumage() / 3_600_000
     fr = lambda x, n: f"{x:.{n}f}".replace(".", ",")
     return [f"⚡ environ {fr(w, 1)} W en ce moment",
             f"🔋 depuis l'allumage : {fr(kwh * 1000, 1)} Wh, soit {fr(kwh * PRIX_KWH, 4)} €",
+            f"📊 total depuis le {depuis} : {fr(total / 1000, 3)} kWh, "
+            f"soit {fr(total / 1000 * PRIX_KWH, 3)} €",
             f"💶 par heure : {fr(moyenne / 1000 * PRIX_KWH * 100, 3)} centime "
             f"(environ {fr(moyenne * 8.76 * PRIX_KWH, 2)} € par an)"]
 
