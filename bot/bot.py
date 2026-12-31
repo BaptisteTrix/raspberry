@@ -104,10 +104,21 @@ def mesurer():
     ecoule = 0 if derniere_mesure is None else min(maintenant - derniere_mesure, 120)
     derniere_mesure = maintenant
     suivi.setdefault("depuis", time.strftime("%d/%m/%Y"))
+    # l'année ne change qu'à partir du 1er janvier à 00 h 01
+    annee = time.localtime(time.time() - 60).tm_year
+    ancienne = suivi.setdefault("annee", int(suivi["depuis"][-4:]))
+    if annee > ancienne:
+        suivi["bilan"] = {"annee": ancienne, "wh": suivi.get("total_wh", 0), "depuis": suivi["depuis"]}
+        suivi.update(annee=annee, total_wh=0, depuis=f"01/01/{annee}")
     suivi["total_wh"] = suivi.get("total_wh", 0) + w * ecoule / 3600
     with open(ENERGIE, "w") as f:
         json.dump(suivi, f)
     return w, suivi["somme"] / suivi["nombre"], suivi["total_wh"], suivi["depuis"]
+
+
+def energie_lisible(wh):
+    texte = f"{wh:.1f} Wh" if wh < 1000 else f"{wh / 1000:.2f} kWh"
+    return texte.replace(".", ",")
 
 
 def conso():
@@ -120,7 +131,7 @@ def conso():
     return [f"⚡ environ {fr(w, 1)} W en ce moment",
             f"🔋 depuis l'allumage : {fr(kwh * 1000, 1)} Wh, soit {fr(kwh * PRIX_KWH, 4)} €",
             f"📊 total depuis le {depuis} : "
-            f"{fr(total, 1) + ' Wh' if total < 1000 else fr(total / 1000, 2) + ' kWh'}, "
+            f"{energie_lisible(total)}, "
             f"soit {fr(total / 1000 * PRIX_KWH, 4)} €",
             f"💶 par heure : {fr(moyenne / 1000 * PRIX_KWH * 100, 3)} centime "
             f"(environ {fr(moyenne * 8.76 * PRIX_KWH, 2)} € par an)"]
@@ -170,9 +181,19 @@ def surveiller():
                     messages.append(f"📦 {v['nom']} : nouvelle version ({v['version']})")
         # on garde les applis déjà vues, même si elles manquent une fois
         suivi["versions"] = {**(connues or {}), **versions}
+    energie = lire_json(ENERGIE) or {}
+    bilan = energie.get("bilan")
+    if bilan:
+        euros = f"{bilan['wh'] / 1000 * PRIX_KWH:.2f}".replace(".", ",")
+        messages.append(f"🎉 Bilan {bilan['annee']} (depuis le {bilan['depuis']}) : "
+                        f"{energie_lisible(bilan['wh'])}, soit environ {euros} €")
     if messages:
         appel("sendMessage", chat_id=chat, text="\n".join(messages))
     # enregistré après l'envoi : si l'envoi échoue, on réessaiera
+    if bilan:
+        del energie["bilan"]
+        with open(ENERGIE, "w") as f:
+            json.dump(energie, f)
     with open(SUIVI, "w", encoding="utf-8") as f:
         json.dump(suivi, f)
 
