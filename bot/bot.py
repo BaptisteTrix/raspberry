@@ -119,8 +119,9 @@ def conso():
     fr = lambda x, n: f"{x:.{n}f}".replace(".", ",")
     return [f"⚡ environ {fr(w, 1)} W en ce moment",
             f"🔋 depuis l'allumage : {fr(kwh * 1000, 1)} Wh, soit {fr(kwh * PRIX_KWH, 4)} €",
-            f"📊 total depuis le {depuis} : {fr(total / 1000, 3)} kWh, "
-            f"soit {fr(total / 1000 * PRIX_KWH, 3)} €",
+            f"📊 total depuis le {depuis} : "
+            f"{fr(total, 1) + ' Wh' if total < 1000 else fr(total / 1000, 2) + ' kWh'}, "
+            f"soit {fr(total / 1000 * PRIX_KWH, 4)} €",
             f"💶 par heure : {fr(moyenne / 1000 * PRIX_KWH * 100, 3)} centime "
             f"(environ {fr(moyenne * 8.76 * PRIX_KWH, 2)} € par an)"]
 
