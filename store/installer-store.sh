@@ -302,9 +302,20 @@ b.blob=URL.createObjectURL(new Blob(morceaux,{{type:'application/vnd.android.pac
 enregistrer(b.blob,n);fin(b,t)}}
 catch(err){{t.textContent='Réessayer'}}b.classList.remove('charge')}})}})</script></body></html>"""
 
+def ecrire_versions(applis):
+    """Petit fichier lu par le bot Telegram pour annoncer les nouvelles versions."""
+    versions = {a["depot"] or a["nom"]: {"nom": joli(a["nom"]), "version": a["version"],
+                "maj": max(str(x.get("updated_at") or x["size"]) for x in a["apks"])} for a in applis}
+    cible = os.path.join(os.path.dirname(SORTIE) or ".", "versions.json")
+    with open(cible + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(versions, f)
+    os.chmod(cible + ".tmp", 0o644)
+    os.replace(cible + ".tmp", cible)
+
 if __name__ == "__main__":
     try:
-        contenu = page(chercher())
+        applis = chercher()
+        contenu = page(applis)
     except Exception as err:          # ex. limite de l'API : on garde l'ancienne page
         sys.exit(f"GitHub inaccessible : {err}")
     tmp = SORTIE + ".tmp"
@@ -312,6 +323,7 @@ if __name__ == "__main__":
         f.write(contenu)
     os.chmod(tmp, 0o644)
     os.replace(tmp, SORTIE)
+    ecrire_versions(applis)
 PY
 
 cat > /etc/systemd/system/monstore.service <<'UNIT'
