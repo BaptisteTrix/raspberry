@@ -8,11 +8,20 @@ principal() {
   ici="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
   echo "==> Récupération des nouveautés"
-  git -C "$ici" pull --ff-only || { echo "git pull a échoué, rien n'a été changé."; exit 1; }
+  if [[ -z "${MAJ_RELANCE:-}" ]]; then
+    avant="$(git -C "$ici" rev-parse HEAD)"
+    git -C "$ici" pull --ff-only || { echo "git pull a échoué, rien n'a été changé."; exit 1; }
+    if [[ "$(git -C "$ici" rev-parse HEAD)" != "$avant" ]]; then
+      MAJ_RELANCE=1 exec bash "$ici/maj.sh"
+    fi
+  fi
   sudo ln -sf "$ici/maj.sh" /usr/local/bin/maj
 
   echo "==> Store"
   sudo bash "$ici/store/installer-store.sh" || echec=1
+
+  echo "==> Bot Telegram"
+  sudo bash "$ici/bot/installer-bot.sh" || echec=1
 
   if [[ -d "$poker/.git" ]]; then
     echo "==> Poker"
