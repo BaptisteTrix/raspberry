@@ -17,6 +17,7 @@ Wants=network-online.target
 EnvironmentFile=/etc/monbot.env
 ExecStart=/usr/bin/python3 /opt/monbot/bot.py
 DynamicUser=yes
+SupplementaryGroups=video
 StateDirectory=monbot
 RuntimeDirectory=monbot
 ProtectHome=yes

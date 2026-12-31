@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bot Telegram de monpi : /etat, alertes, redémarrage et extinction. Ne parle qu'à son propriétaire."""
-import json, os, shutil, socket, sys, time, urllib.error, urllib.request
+import json, os, re, shutil, socket, sys, time, urllib.error, urllib.request
 
 API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
 TOKEN = os.environ["TELEGRAM_TOKEN"]
@@ -12,6 +12,8 @@ VERSIONS = os.environ.get("VERSIONS", "/var/www/monstore/versions.json")
 TEMPERATURE = "/sys/class/thermal/thermal_zone0/temp"
 TROP_CHAUD, REDEVENU_NORMAL = 75, 70
 echecs = {}
+ENERGIE = os.path.join(os.path.dirname(FICHIER), "energie.json")
+PRIX_KWH = 0.2001  # € TTC, tarif bleu EDF option base 3-6 kVA (août 2026)
 ORDRE = os.path.join(os.environ.get("RUNTIME_DIRECTORY", "."), "ordre")
 DELAI = 60  # secondes pour confirmer avec /oui
 attente = {}  # en mémoire seulement : un redémarrage du bot annule tout
@@ -55,6 +57,61 @@ def repond(port):
         return True
     except OSError:
         return False
+
+
+def puissance():
+    """Watts estimés d'après les capteurs du Pi 5 (None si indisponible)."""
+    try:
+        sortie = subprocess.run(["vcgencmd", "pmic_read_adc"], capture_output=True,
+                                text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    volts, amperes = {}, {}
+    for nom, genre, valeur in re.findall(r"(\w+)_[AV] +(current|volt)\(\d+\)=([\d.]+)", sortie):
+        (amperes if genre == "current" else volts)[nom] = float(valeur)
+    rails = [volts[n] * a for n, a in amperes.items() if n in volts]
+    if not rails:
+        return None
+    # correction mesurée au wattmètre (github.com/jfikar/RPi5-power)
+    return sum(rails) * 1.1451 + 0.5879
+
+
+def duree_allumage():
+    with open("/proc/uptime") as f:
+        return float(f.read().split()[0])
+
+
+def mesurer():
+    """Ajoute une mesure à la moyenne depuis l'allumage. Renvoie (watts, moyenne)."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            demarrage = f.read().strip()
+    except OSError:
+        demarrage = ""
+    w = puissance()
+    if w is None:
+        return None
+    suivi = lire_json(ENERGIE) or {}
+    if suivi.get("demarrage") != demarrage:
+        suivi = {"demarrage": demarrage, "somme": 0, "nombre": 0}
+    suivi["somme"] += w
+    suivi["nombre"] += 1
+    with open(ENERGIE, "w") as f:
+        json.dump(suivi, f)
+    return w, suivi["somme"] / suivi["nombre"]
+
+
+def conso():
+    mesure = mesurer()
+    if mesure is None:
+        return ["⚡ consommation inconnue"]
+    w, moyenne = mesure
+    kwh = moyenne * duree_allumage() / 3_600_000
+    fr = lambda x, n: f"{x:.{n}f}".replace(".", ",")
+    return [f"⚡ environ {fr(w, 1)} W en ce moment",
+            f"🔋 depuis l'allumage : {fr(kwh * 1000, 1)} Wh, soit {fr(kwh * PRIX_KWH, 4)} €",
+            f"💶 par heure : {fr(moyenne / 1000 * PRIX_KWH * 100, 3)} centime "
+            f"(environ {fr(moyenne * 8.76 * PRIX_KWH, 2)} € par an)"]
 
 
 def lire_json(chemin):
@@ -121,6 +178,7 @@ def etat():
     with open("/proc/uptime") as f:
         s = int(float(f.read().split()[0]))
     lignes.append(f"⏱ allumé depuis {s // 86400} j {s % 86400 // 3600} h {s % 3600 // 60} min")
+    lignes += conso()
     for nom, port in SITES:
         lignes.append(f"{'✅' if repond(port) else '❌'} {nom}")
     return "\n".join(lignes)
@@ -156,7 +214,7 @@ def traiter(message, suivant=0):
         reponse = "Rien à confirmer."
     elif commande == "/non":
         reponse = "Annulé."
-    elif commande == "/etat":
+    elif commande in ("/etat", "/eta"):
         reponse = etat()
     else:
         reponse = AIDE
@@ -189,6 +247,7 @@ def main():
         if time.monotonic() - controle >= 60:
             controle = time.monotonic()
             try:
+                mesurer()
                 surveiller()
             except Exception as e:
                 signaler(e)
