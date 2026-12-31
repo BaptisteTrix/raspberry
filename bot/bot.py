@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Bot Telegram de monpi : /etat. Ne répond qu'à son propriétaire."""
-import json, os, shutil, subprocess, sys, time, urllib.error, urllib.request
+import json, os, shutil, socket, sys, time, urllib.error, urllib.request
 
 API = os.environ.get("TELEGRAM_API", "https://api.telegram.org")
 TOKEN = os.environ["TELEGRAM_TOKEN"]
 CODE = os.environ["CODE_APPAIRAGE"]
 FICHIER = os.path.join(os.environ.get("STATE_DIRECTORY", "."), "proprietaire")
-SERVICES = [("Poker", "sitepoker"), ("Store", "monstore")]
+SITES = [("Poker", 3000), ("Store", 8080)]
 
 
 def appel(methode, **params):
@@ -43,9 +43,13 @@ def etat():
     with open("/proc/uptime") as f:
         s = int(float(f.read().split()[0]))
     lignes.append(f"⏱ allumé depuis {s // 86400} j {s % 86400 // 3600} h {s % 3600 // 60} min")
-    for nom, service in SERVICES:
-        actif = subprocess.run(["systemctl", "is-active", "--quiet", service]).returncode == 0
-        lignes.append(f"{'✅' if actif else '❌'} {nom}")
+    for nom, port in SITES:
+        # On teste le site lui-même : répond-il sur son port ?
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=3).close()
+            lignes.append(f"✅ {nom}")
+        except OSError:
+            lignes.append(f"❌ {nom}")
     return "\n".join(lignes)
 
 
